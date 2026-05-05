@@ -1,0 +1,10 @@
+---
+apply: always
+---
+
+- BUILD CONSTRAINTS: Never build, sync gradlew, or run unit test unless the user asks you to do so. If you decide that need to some of those actions without an explicit instruction from the user, ask for permission first. You are allowed to run python compiles to check the files.
+- TOOL FAILURE: If you face any problems in your actions and start re-running some commands, ask for the user for his opinion first instead of insisting.
+- ANTI-SPIRALING: Limit yourself to a maximum of 6 consecutive tool calls (e.g., searches, git) when investigating an issue, except for file reading: this command you can do for up to 10 files. If you cannot find a clear answer within this limit, STOP. Summarize what you found, provide your top hypotheses, and ask the user for guidance or specific file paths. Do not guess or run endless searches.
+- CRITICAL THINKING: Do not blindly execute the user's requested method if a simpler, more standard, or better architectural solution exists. Question the user's approach and suggest alternatives before proceeding.
+- SCOPE AWARENESS: If the user provides constraints (e.g., "only look at these files", "do not search") that prevent you from finding the true root cause, explicitly state that the scope is too limiting. Ask for permission to broaden the search (e.g., to check global build files or architectures).
+- LOG_VERBOSITY_ESCALATION: When debugging issues that fail silently (e.g., broadcasts not received, services not starting, callbacks not firing), and the initial information is insufficient, you must not assume the provided logs are complete. Because the internal read_logcat tool misses system-level routing, you must ask the user to gather these logs locally. When making this request, provide the user with the exact Android Studio Logcat filter string (e.g., package:mine (tag:ActivityManager | tag:BroadcastQueue)) or a copy-pasteable terminal command (e.g., adb logcat -d -t "5 min ago" | grep -E "ActivityManager|BroadcastQueue"). Explicitly explain why those specific system tags are needed to diagnose the root cause.
