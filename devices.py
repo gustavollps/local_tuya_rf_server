@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 
-
 DEFAULT_RELAY_DPS = 1
 DEFAULT_PORT = 6668
 DEFAULT_VERSION = 3.4
@@ -16,6 +15,13 @@ class TuyaDeviceConfig:
     version: float
     relay_dps: int = DEFAULT_RELAY_DPS
     port: int = DEFAULT_PORT
+
+
+@dataclass(frozen=True)
+class RfDeviceBinding:
+    label: str
+    rf_code: int
+    device: TuyaDeviceConfig
 
 
 AIR_FAN = TuyaDeviceConfig(
@@ -81,6 +87,24 @@ BEDROOM_LIGHTS = TuyaDeviceConfig(
     version=3.5
 )
 
+KITCHEN_LIGHTS = TuyaDeviceConfig(
+    key_name="KITCHEN_LIGHTS",
+    name="kitchen lights",
+    id="ebf11e2a8804a232e09xdw",
+    ip="192.168.0.223",
+    local_key="a8Ls_PfRAsw)U3<u",
+    version=3.4
+)
+
+LIVING_ROOM_LIGHTS = TuyaDeviceConfig(
+    key_name="LIVING_ROOM_LIGHTS",
+    name="living room lights",
+    id="eb507909d2cddc7beekzs9",
+    ip="192.168.0.56",
+    local_key="I0aLFeN.Jb^[Fs6f",
+    version=3.5
+)
+
 DEVICES = [
     AIR_FAN,
     YARD_WATER_VALVE,
@@ -88,18 +112,45 @@ DEVICES = [
     POOL_LIGHTS,
     PRINTER_3D,
     PORCH_LIGHTS,
-    BEDROOM_LIGHTS
+    BEDROOM_LIGHTS,
+    LIVING_ROOM_LIGHTS,
+    KITCHEN_LIGHTS
 ]
 
 DEVICES_BY_KEY = {device.key_name: device for device in DEVICES}
 DEVICES_BY_ID = {device.id: device for device in DEVICES}
 DEVICES_BY_NAME = {device.name.lower(): device for device in DEVICES}
 
+# RF button codes sent by ESP32LocalTuya.ino to POST /raw_rf.
+# 14395736, 14395732, 14395730
+# 3580242, 3580244, 3580248
+RF_BUTTON_1 = 3580242
+RF_BUTTON_2 = 3580244
+RF_BUTTON_3 = 3580248
+RF_BUTTON_4 = 14395730
+RF_BUTTON_5 = 14395732
+RF_BUTTON_6 = 14395736
+
+RF_BINDINGS = [
+    RfDeviceBinding("button 1", RF_BUTTON_1, KITCHEN_LIGHTS),
+    RfDeviceBinding("button 1", RF_BUTTON_2, LIVING_ROOM_LIGHTS),
+    RfDeviceBinding("button 4", RF_BUTTON_5, POOL_LIGHTS),
+    RfDeviceBinding("button 6", RF_BUTTON_6, PORCH_LIGHTS)
+]
+
+RF_BINDINGS_BY_CODE = {}
+for binding in RF_BINDINGS:
+    RF_BINDINGS_BY_CODE.setdefault(binding.rf_code, binding)
+
 
 def find_device(value: str) -> TuyaDeviceConfig | None:
     normalized = value.strip()
     return (
-        DEVICES_BY_KEY.get(normalized)
-        or DEVICES_BY_ID.get(normalized)
-        or DEVICES_BY_NAME.get(normalized.lower())
+            DEVICES_BY_KEY.get(normalized)
+            or DEVICES_BY_ID.get(normalized)
+            or DEVICES_BY_NAME.get(normalized.lower())
     )
+
+
+def find_rf_binding(rf_code: int) -> RfDeviceBinding | None:
+    return RF_BINDINGS_BY_CODE.get(rf_code)

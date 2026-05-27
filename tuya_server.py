@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import tinytuya
 
-from devices import DEVICES, TuyaDeviceConfig, find_device
+from devices import DEVICES, RfDeviceBinding, TuyaDeviceConfig, find_device, find_rf_binding
 
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8080
@@ -28,11 +28,12 @@ DEFAULT_WRITE_TIMEOUT = 2.0
 DEFAULT_WRITE_RETRIES = 3
 DEFAULT_TUYA_WORKERS = 8
 DEFAULT_POLL_DEVICE_KEYS = (
-    "YARD_WATER_VALVE",
     "BUG_TRAP",
     "POOL_LIGHTS",
     "BEDROOM_LIGHTS",
-    "PORCH_LIGHTS"
+    "PORCH_LIGHTS",
+    "LIVING_ROOM_LIGHTS",
+    "KITCHEN_LIGHTS"
 )
 
 class TuyaServerError(Exception):
@@ -78,6 +79,14 @@ def public_device(config: TuyaDeviceConfig) -> dict[str, Any]:
         "version": config.version,
         "relay_dps": config.relay_dps,
         "port": config.port,
+    }
+
+
+def public_rf_binding(binding: RfDeviceBinding) -> dict[str, Any]:
+    return {
+        "label": binding.label,
+        "rf_code": binding.rf_code,
+        "device": public_device(binding.device),
     }
 
 
@@ -206,6 +215,7 @@ class DeviceOperationRunner:
         state: bool,
         timeout: float,
     ) -> Any:
+        print(f"writing relay state to {config.key_name}")
         key = ("write", config.key_name, dps)
         future = self._submit(
             key,
@@ -367,6 +377,7 @@ class DeviceStatePoller:
                 return
 
             dps = config.relay_dps
+            print(f"pooling for {config.key_name}")
             try:
                 state, raw = self.runner.current_relay_state(
                     config,
@@ -374,6 +385,7 @@ class DeviceStatePoller:
                     self.timeout,
                     dedupe=True,
                 )
+                print("pooled")
                 self.cache.update(config, dps, state, raw)
             except Exception as exc:
                 self.cache.update_error(config, dps, str(exc))
@@ -543,6 +555,16 @@ def parse_dps(value: Any, default: int) -> int:
     return dps
 
 
+def parse_rf_code(value: Any) -> int:
+    try:
+        rf_code = int(value)
+    except (TypeError, ValueError) as exc:
+        raise BadRequestError("code must be an integer") from exc
+    if rf_code <= 0:
+        raise BadRequestError("code must be greater than zero")
+    return rf_code
+
+
 def first_query_value(query: dict[str, list[str]], key: str) -> str | None:
     values = query.get(key)
     if not values:
@@ -611,6 +633,11 @@ class TuyaRequestHandler(BaseHTTPRequestHandler):
 
         if method == "GET" and parts == ["devices"]:
             return {"devices": [public_device(device) for device in DEVICES]}, HTTPStatus.OK
+
+        if method == "POST" and parts == ["raw_rf"]:
+            body = self.read_json_body(optional=False)
+            rf_code = parse_rf_code(body.get("code", body.get("rf_code")))
+            return self.server.handle_raw_rf(rf_code, body), HTTPStatus.OK
 
         if len(parts) < 2 or parts[0] != "devices":
             raise DeviceNotFoundError("Endpoint not found")
@@ -757,6 +784,27 @@ class TuyaHTTPServer(ThreadingHTTPServer):
         response["cache"] = self.state_cache.get(config, dps).public()
         return response
 
+    def handle_raw_rf(self, rf_code: int, raw_payload: dict[str, Any]) -> dict[str, Any]:
+        binding = find_rf_binding(rf_code)
+        if binding is None:
+            return {
+                "ok": True,
+                "matched": False,
+                "code": rf_code,
+                "raw": raw_payload,
+            }
+
+        response = self.write_state(binding.device, "toggle", binding.device.relay_dps)
+        return {
+            "ok": response["ok"],
+            "matched": True,
+            "code": rf_code,
+            "binding": public_rf_binding(binding),
+            "action": "toggle",
+            "result": response,
+            "raw": raw_payload,
+        }
+
     def server_close(self):
         if self.state_poller is not None:
             self.state_poller.stop()
@@ -839,6 +887,7 @@ def main() -> int:
     print(f"Serving Tuya HTTP API on http://{args.host}:{args.port}", file=sys.stderr)
     print("GET  /health", file=sys.stderr)
     print("GET  /devices", file=sys.stderr)
+    print("POST /raw_rf  {\"code\":123456}", file=sys.stderr)
     print("GET  /devices/{key-or-id-or-name}/state", file=sys.stderr)
     print("POST /devices/{key-or-id-or-name}/state  {\"state\":\"on|off|toggle\"}", file=sys.stderr)
     if server.state_poller is not None:
