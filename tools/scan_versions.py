@@ -4,7 +4,7 @@ import json
 import tinytuya
 from tinytuya import scanner as tinytuya_scanner
 
-from devices import DEVICES
+from app.devices import DEVICES
 
 
 DEFAULT_BASE = "192.168.0"

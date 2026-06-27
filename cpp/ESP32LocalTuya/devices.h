@@ -19,9 +19,9 @@ struct TuyaDeviceConfig {
   int port;
 };
 
-constexpr TuyaDeviceConfig AIR_FAN = {
-    "AIR_FAN",
-    "air fan",
+constexpr TuyaDeviceConfig OFFICE_LIGHTS = {
+    "OFFICE_LIGHTS",
+    "office lights",
     "eb6cab623b6303cfb10ci4",
     "192.168.0.38",
     "maI~5hxnq)Np4Jhk",
@@ -97,7 +97,7 @@ constexpr TuyaDeviceConfig BEDROOM_LIGHTS = {
 };
 
 constexpr const TuyaDeviceConfig *DEVICES[] = {
-    &AIR_FAN,
+    &OFFICE_LIGHTS,
     &YARD_WATER_VALVE,
     &BUG_TRAP,
     &POOL_LIGHTS,

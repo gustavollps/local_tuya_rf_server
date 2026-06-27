@@ -5,7 +5,7 @@ from urllib.request import Request, urlopen
 
 SERVER_HOST = "192.168.0.151"
 SERVER_PORT = 8080
-DEVICE = "PORCH_LIGHTS"
+DEVICE = "OFFICE_LIGHTS"
 STATE = "toggle"  # "on", "off", or "toggle"
 DPS = None  # Use None for the device default, or set an int like 1.
 TIMEOUT_SECONDS = 10

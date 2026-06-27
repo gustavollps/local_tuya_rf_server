@@ -9,8 +9,10 @@ import time
 import traceback
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -26,7 +28,11 @@ DEFAULT_POLL_INTERVAL = 20.0
 DEFAULT_POLL_TIMEOUT = 3.0
 DEFAULT_WRITE_TIMEOUT = 2.0
 DEFAULT_WRITE_RETRIES = 3
+DEFAULT_RAW_RF_TIMEOUT = 1.0
+DEFAULT_RAW_RF_RETRIES = 3
 DEFAULT_TUYA_WORKERS = 8
+DEFAULT_STATE_HISTORY_FILE = "state_history.txt"
+DEFAULT_COMMAND_HISTORY_FILE = "command_history.txt"
 DEFAULT_POLL_DEVICE_KEYS = (
     "BUG_TRAP",
     "POOL_LIGHTS",
@@ -54,6 +60,67 @@ class DeviceCommunicationError(TuyaServerError):
 
 class DeviceOperationTimeoutError(DeviceCommunicationError):
     pass
+
+
+def local_timestamp() -> str:
+    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+
+
+class SimpleLineHistory:
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.Lock()
+
+    def append_line(self, line: str) -> None:
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as history_file:
+                history_file.write(line + "\n")
+
+    def read_text(self) -> str:
+        if not self.path.exists():
+            return ""
+        with self._lock:
+            return self.path.read_text(encoding="utf-8")
+
+
+class StateHistory(SimpleLineHistory):
+    def __init__(self, path: str | Path) -> None:
+        super().__init__(path)
+        self._last_states = self._load_last_states()
+
+    def record(self, config: TuyaDeviceConfig, state: bool | None) -> None:
+        if not isinstance(state, bool):
+            return
+
+        key = config.key_name
+        with self._lock:
+            if self._last_states.get(key) == state:
+                return
+            self._last_states[key] = state
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as history_file:
+                history_file.write(f"{config.key_name}, {config.ip}, {state}, {local_timestamp()}\n")
+
+    def _load_last_states(self) -> dict[str, bool]:
+        if not self.path.exists():
+            return {}
+
+        last_states: dict[str, bool] = {}
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            parts = [part.strip() for part in line.split(",")]
+            if len(parts) < 3:
+                continue
+            if parts[2] == "True":
+                last_states[parts[0]] = True
+            elif parts[2] == "False":
+                last_states[parts[0]] = False
+        return last_states
+
+
+class CommandHistory(SimpleLineHistory):
+    def record(self, command_code: int) -> None:
+        self.append_line(f"{command_code}, {local_timestamp()}")
 
 
 def build_device(config: TuyaDeviceConfig, timeout: float):
@@ -327,6 +394,7 @@ class DeviceStatePoller:
         interval: float,
         timeout: float,
         quiet: bool,
+        state_history: StateHistory | None = None,
     ) -> None:
         self.devices = devices
         self.cache = cache
@@ -334,6 +402,7 @@ class DeviceStatePoller:
         self.interval = interval
         self.timeout = timeout
         self.quiet = quiet
+        self.state_history = state_history
         self._stop_event = threading.Event()
         self._condition = threading.Condition()
         self._foreground_requests = 0
@@ -377,7 +446,7 @@ class DeviceStatePoller:
                 return
 
             dps = config.relay_dps
-            print(f"pooling for {config.key_name}")
+            # print(f"pooling for {config.key_name}")
             try:
                 state, raw = self.runner.current_relay_state(
                     config,
@@ -385,8 +454,10 @@ class DeviceStatePoller:
                     self.timeout,
                     dedupe=True,
                 )
-                print("pooled")
+                # print("pooled")
                 self.cache.update(config, dps, state, raw)
+                if self.state_history is not None:
+                    self.state_history.record(config, state)
             except Exception as exc:
                 self.cache.update_error(config, dps, str(exc))
                 if not self.quiet:
@@ -565,6 +636,18 @@ def parse_rf_code(value: Any) -> int:
     return rf_code
 
 
+def parse_rf_codes(body: dict[str, Any]) -> list[int]:
+    if "codes" in body:
+        values = body["codes"]
+        if not isinstance(values, list):
+            raise BadRequestError("codes must be a list of integers")
+        if not values:
+            raise BadRequestError("codes must not be empty")
+        return [parse_rf_code(value) for value in values]
+
+    return [parse_rf_code(body.get("code", body.get("rf_code")))]
+
+
 def first_query_value(query: dict[str, list[str]], key: str) -> str | None:
     values = query.get(key)
     if not values:
@@ -612,7 +695,10 @@ class TuyaRequestHandler(BaseHTTPRequestHandler):
     def handle_request(self, method: str):
         try:
             response, status = self.route(method)
-            self.write_json(response, status)
+            if isinstance(response, str):
+                self.write_text(response, status)
+            else:
+                self.write_json(response, status)
         except TuyaServerError as exc:
             self.write_error(exc.status, str(exc))
         except Exception as exc:
@@ -620,10 +706,11 @@ class TuyaRequestHandler(BaseHTTPRequestHandler):
                 traceback.print_exc()
             self.write_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
 
-    def route(self, method: str) -> tuple[dict[str, Any], HTTPStatus]:
+    def route(self, method: str) -> tuple[dict[str, Any] | str, HTTPStatus]:
         parsed = urlparse(self.path)
         parts = [unquote(part) for part in parsed.path.split("/") if part]
         query = parse_qs(parsed.query)
+        print(f"got {method}")
 
         if method == "GET" and parts in ([], ["health"]):
             return {
@@ -634,10 +721,17 @@ class TuyaRequestHandler(BaseHTTPRequestHandler):
         if method == "GET" and parts == ["devices"]:
             return {"devices": [public_device(device) for device in DEVICES]}, HTTPStatus.OK
 
+        if method == "GET" and parts == ["state_history"]:
+            return self.server.read_state_history(), HTTPStatus.OK
+
+        if method == "GET" and parts == ["command_history"]:
+            return self.server.read_command_history(), HTTPStatus.OK
+
         if method == "POST" and parts == ["raw_rf"]:
             body = self.read_json_body(optional=False)
-            rf_code = parse_rf_code(body.get("code", body.get("rf_code")))
-            return self.server.handle_raw_rf(rf_code, body), HTTPStatus.OK
+            print(f"got body {body}")
+            rf_codes = parse_rf_codes(body)
+            return self.server.handle_raw_rf(rf_codes, body), HTTPStatus.ACCEPTED
 
         if len(parts) < 2 or parts[0] != "devices":
             raise DeviceNotFoundError("Endpoint not found")
@@ -692,6 +786,15 @@ class TuyaRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def write_text(self, value: str, status: HTTPStatus):
+        data = value.encode("utf-8")
+        self.send_response(status)
+        self.send_cors_headers()
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def write_error(self, status: HTTPStatus, message: str):
         self.write_json({"ok": False, "error": message}, status)
 
@@ -723,6 +826,10 @@ class TuyaHTTPServer(ThreadingHTTPServer):
         write_retries: int,
         enable_state_poller: bool,
         tuya_workers: int,
+        raw_rf_timeout: float = DEFAULT_RAW_RF_TIMEOUT,
+        raw_rf_retries: int = DEFAULT_RAW_RF_RETRIES,
+        state_history_file: str | Path = DEFAULT_STATE_HISTORY_FILE,
+        command_history_file: str | Path = DEFAULT_COMMAND_HISTORY_FILE,
     ):
         super().__init__(server_address, handler_class)
         self.tuya_timeout = tuya_timeout
@@ -734,6 +841,10 @@ class TuyaHTTPServer(ThreadingHTTPServer):
         self.operation_runner = DeviceOperationRunner(tuya_workers)
         self.write_timeout = write_timeout
         self.write_retries = write_retries
+        self.raw_rf_timeout = raw_rf_timeout
+        self.raw_rf_retries = raw_rf_retries
+        self.state_history = StateHistory(state_history_file)
+        self.command_history = CommandHistory(command_history_file)
         self.state_poller = (
             DeviceStatePoller(
                 devices=poll_devices,
@@ -742,6 +853,7 @@ class TuyaHTTPServer(ThreadingHTTPServer):
                 interval=poll_interval,
                 timeout=poll_timeout,
                 quiet=quiet,
+                state_history=self.state_history,
             )
             if enable_state_poller and poll_devices
             else None
@@ -757,10 +869,28 @@ class TuyaHTTPServer(ThreadingHTTPServer):
         with self.state_poller.foreground_request():
             yield
 
+    def read_state_history(self) -> str:
+        return self.state_history.read_text()
+
+    def read_command_history(self) -> str:
+        return self.command_history.read_text()
+
+    def record_state_history(
+        self,
+        *,
+        config: TuyaDeviceConfig,
+        state: bool | None,
+    ) -> None:
+        self.state_history.record(config, state)
+
     def read_state(self, config: TuyaDeviceConfig, dps: int) -> dict[str, Any]:
         with self.foreground_device_request():
             response = read_state(config, dps, self.tuya_timeout, self.operation_runner)
         self.state_cache.update(config, dps, response["state"], response["raw"])
+        self.record_state_history(
+            config=config,
+            state=response["state"],
+        )
         response["cache"] = self.state_cache.get(config, dps).public()
         return response
 
@@ -782,28 +912,79 @@ class TuyaHTTPServer(ThreadingHTTPServer):
                 write_retries=self.write_retries,
             )
         response["cache"] = self.state_cache.get(config, dps).public()
+        self.record_state_history(
+            config=config,
+            state=response["after_state"],
+        )
         return response
 
-    def handle_raw_rf(self, rf_code: int, raw_payload: dict[str, Any]) -> dict[str, Any]:
-        binding = find_rf_binding(rf_code)
-        if binding is None:
-            return {
-                "ok": True,
-                "matched": False,
-                "code": rf_code,
-                "raw": raw_payload,
-            }
+    def handle_raw_rf(self, rf_codes: list[int], raw_payload: dict[str, Any]) -> dict[str, Any]:
+        accepted = []
+        ignored = []
+        for rf_code in rf_codes:
+            binding = find_rf_binding(rf_code)
+            if binding is None:
+                ignored.append({"code": rf_code, "matched": False})
+                continue
 
-        response = self.write_state(binding.device, "toggle", binding.device.relay_dps)
-        return {
-            "ok": response["ok"],
-            "matched": True,
-            "code": rf_code,
-            "binding": public_rf_binding(binding),
-            "action": "toggle",
-            "result": response,
+            thread = threading.Thread(
+                target=self.run_raw_rf_command,
+                args=(rf_code, binding),
+                name=f"raw-rf-{rf_code}",
+                daemon=True,
+            )
+            thread.start()
+            accepted.append(
+                {
+                    "code": rf_code,
+                    "matched": True,
+                    "binding": public_rf_binding(binding),
+                    "action": "toggle",
+                }
+            )
+
+        response = {
+            "ok": True,
+            "accepted": accepted,
+            "ignored": ignored,
+            "raw_count": len(rf_codes),
             "raw": raw_payload,
         }
+        for rf_code in rf_codes:
+            self.command_history.record(rf_code)
+        return response
+
+    def run_raw_rf_command(self, rf_code: int, binding: RfDeviceBinding) -> None:
+        try:
+            with self.foreground_device_request():
+                response = write_state_fast(
+                    config=binding.device,
+                    requested_state="toggle",
+                    dps=binding.device.relay_dps,
+                    cache=self.state_cache,
+                    runner=self.operation_runner,
+                    read_timeout=self.raw_rf_timeout,
+                    write_timeout=self.raw_rf_timeout,
+                    write_retries=self.raw_rf_retries,
+                )
+            self.record_state_history(
+                config=binding.device,
+                state=response["after_state"],
+            )
+            if not self.quiet:
+                print(
+                    f"RF {rf_code} ({binding.label}) toggled {binding.device.key_name}: "
+                    f"ok={response['ok']}",
+                    file=sys.stderr,
+                )
+        except Exception as exc:
+            if self.show_tracebacks:
+                traceback.print_exc()
+            if not self.quiet:
+                print(
+                    f"RF {rf_code} ({binding.label}) failed for {binding.device.key_name}: {exc}",
+                    file=sys.stderr,
+                )
 
     def server_close(self):
         if self.state_poller is not None:
@@ -834,6 +1015,16 @@ def main() -> int:
     parser.add_argument("--write-timeout", type=float, default=DEFAULT_WRITE_TIMEOUT)
     parser.add_argument("--write-retries", type=int, default=DEFAULT_WRITE_RETRIES)
     parser.add_argument("--tuya-workers", type=int, default=DEFAULT_TUYA_WORKERS)
+    parser.add_argument(
+        "--state-history-file",
+        default=DEFAULT_STATE_HISTORY_FILE,
+        help="Text file used by /state_history.",
+    )
+    parser.add_argument(
+        "--command-history-file",
+        default=DEFAULT_COMMAND_HISTORY_FILE,
+        help="Text file used by /command_history.",
+    )
     parser.add_argument("--debug", action="store_true", help="Enable TinyTuya debug logging.")
     parser.add_argument("--quiet", action="store_true", help="Disable request logs.")
     parser.add_argument(
@@ -882,12 +1073,16 @@ def main() -> int:
         write_retries=args.write_retries,
         enable_state_poller=not args.disable_state_poller,
         tuya_workers=args.tuya_workers,
+        state_history_file=args.state_history_file,
+        command_history_file=args.command_history_file,
     )
 
     print(f"Serving Tuya HTTP API on http://{args.host}:{args.port}", file=sys.stderr)
     print("GET  /health", file=sys.stderr)
     print("GET  /devices", file=sys.stderr)
-    print("POST /raw_rf  {\"code\":123456}", file=sys.stderr)
+    print("GET  /state_history", file=sys.stderr)
+    print("GET  /command_history", file=sys.stderr)
+    print("POST /raw_rf  {\"code\":123456} or {\"codes\":[123456,789012]}", file=sys.stderr)
     print("GET  /devices/{key-or-id-or-name}/state", file=sys.stderr)
     print("POST /devices/{key-or-id-or-name}/state  {\"state\":\"on|off|toggle\"}", file=sys.stderr)
     if server.state_poller is not None:

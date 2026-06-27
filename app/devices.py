@@ -24,11 +24,11 @@ class RfDeviceBinding:
     device: TuyaDeviceConfig
 
 
-AIR_FAN = TuyaDeviceConfig(
-    key_name="AIR_FAN",
-    name="air fan",
+OFFICE_LIGHTS = TuyaDeviceConfig(
+    key_name="OFFICE_LIGHTS",
+    name="office lights",
     id="eb6cab623b6303cfb10ci4",
-    ip="192.168.0.38",
+    ip="192.168.0.39",
     local_key="maI~5hxnq)Np4Jhk",
     version=3.4
 )
@@ -37,7 +37,7 @@ YARD_WATER_VALVE = TuyaDeviceConfig(
     key_name="YARD_WATER_VALVE",
     name="yard water valve",
     id="eb2a82edf65ab8a2efzo2j",
-    ip="192.168.0.183",
+    ip="192.168.0.184",
     local_key="wm>lj0W1HG5&q't2",
     version=3.4
 )
@@ -46,7 +46,7 @@ BUG_TRAP = TuyaDeviceConfig(
     key_name="BUG_TRAP",
     name="bug trap",
     id="eb1809d281844cd020axh8",
-    ip="192.168.0.97",
+    ip="192.168.0.98",
     local_key="ipw=wIbR7md]a<iP",
     version=3.4
 )
@@ -55,7 +55,7 @@ POOL_LIGHTS = TuyaDeviceConfig(
     key_name="POOL_LIGHTS",
     name="Pool lights",
     id="ebec7e96a82452a3ceymmj",
-    ip="192.168.0.81",
+    ip="192.168.0.82",
     local_key="]/rsFaM3Pk;|['2u",
     version=3.4
 )
@@ -64,7 +64,7 @@ PRINTER_3D = TuyaDeviceConfig(
     key_name="PRINTER_3D",
     name="3d printer",
     id="eb2a8163503a8202a7flup",
-    ip="192.168.0.188",
+    ip="192.168.0.189",
     local_key="r`i:TO4B(?EvFUo]",
     version=3.4
 )
@@ -73,7 +73,7 @@ PORCH_LIGHTS = TuyaDeviceConfig(
     key_name="PORCH_LIGHTS",
     name="porch lights",
     id="eb4ce53bc199351f15lk76",
-    ip="192.168.0.31",
+    ip="192.168.0.32",
     local_key="e4h}}{0V=s[6v5j-",
     version=3.5
 )
@@ -82,7 +82,7 @@ BEDROOM_LIGHTS = TuyaDeviceConfig(
     key_name="BEDROOM_LIGHTS",
     name="bedroom lights",
     id="eb11647aa823dec51aqn5k",
-    ip="192.168.0.120",
+    ip="192.168.0.122",
     local_key="i@Ao#z6DIIFuaM@n",
     version=3.5
 )
@@ -91,7 +91,7 @@ KITCHEN_LIGHTS = TuyaDeviceConfig(
     key_name="KITCHEN_LIGHTS",
     name="kitchen lights",
     id="ebf11e2a8804a232e09xdw",
-    ip="192.168.0.223",
+    ip="192.168.0.224",
     local_key="a8Ls_PfRAsw)U3<u",
     version=3.4
 )
@@ -100,13 +100,13 @@ LIVING_ROOM_LIGHTS = TuyaDeviceConfig(
     key_name="LIVING_ROOM_LIGHTS",
     name="living room lights",
     id="eb507909d2cddc7beekzs9",
-    ip="192.168.0.56",
+    ip="192.168.0.57",
     local_key="I0aLFeN.Jb^[Fs6f",
     version=3.5
 )
 
 DEVICES = [
-    AIR_FAN,
+    OFFICE_LIGHTS,
     YARD_WATER_VALVE,
     BUG_TRAP,
     POOL_LIGHTS,
@@ -133,7 +133,7 @@ RF_BUTTON_6 = 14395736
 
 RF_BINDINGS = [
     RfDeviceBinding("button 1", RF_BUTTON_1, KITCHEN_LIGHTS),
-    RfDeviceBinding("button 1", RF_BUTTON_2, LIVING_ROOM_LIGHTS),
+    RfDeviceBinding("button 1", RF_BUTTON_3, LIVING_ROOM_LIGHTS),
     RfDeviceBinding("button 4", RF_BUTTON_5, POOL_LIGHTS),
     RfDeviceBinding("button 6", RF_BUTTON_6, PORCH_LIGHTS)
 ]

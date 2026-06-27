@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tuya Dashboard</title>
+    <link rel="stylesheet" href="/static/dashboard.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Local Tuya</p>
+          <h1>Device Dashboard</h1>
+        </div>
+        <div class="topbar-actions">
+          <button class="button secondary" id="refreshLogsButton" type="button">Refresh Logs</button>
+          <button class="button primary" id="refreshStatesButton" type="button">Refresh States</button>
+        </div>
+      </header>
+
+      <nav class="tabs" aria-label="Dashboard sections">
+        <button class="tab active" type="button" data-tab="devices">Devices</button>
+        <button class="tab" type="button" data-tab="logs">Logs</button>
+      </nav>
+
+      <section class="panel active" id="devicesPanel">
+        <div class="section-header">
+          <div>
+            <h2>Devices</h2>
+            <p id="deviceSummary">Loading devices...</p>
+          </div>
+          <div class="sync-status" id="syncStatus">Idle</div>
+        </div>
+        <div class="device-grid" id="deviceGrid" aria-live="polite"></div>
+      </section>
+
+      <section class="panel" id="logsPanel">
+        <div class="section-header">
+          <div>
+            <h2>Logs</h2>
+            <p>State changes and raw RF commands from the server files.</p>
+          </div>
+        </div>
+
+        <div class="log-layout">
+          <section class="log-panel">
+            <div class="log-header">
+              <h3>State History</h3>
+              <span id="stateLogMeta">Not loaded</span>
+            </div>
+            <pre id="stateLog">Loading...</pre>
+          </section>
+
+          <section class="log-panel">
+            <div class="log-header">
+              <h3>Command History</h3>
+              <span id="commandLogMeta">Not loaded</span>
+            </div>
+            <pre id="commandLog">Loading...</pre>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <template id="deviceCardTemplate">
+      <article class="device-card">
+        <div class="device-card-top">
+          <div>
+            <h3 class="device-name"></h3>
+            <p class="device-key"></p>
+          </div>
+          <span class="state-pill unknown">Unknown</span>
+        </div>
+        <dl class="device-details">
+          <div>
+            <dt>IP</dt>
+            <dd class="device-ip"></dd>
+          </div>
+          <div>
+            <dt>DPS</dt>
+            <dd class="device-dps"></dd>
+          </div>
+          <div>
+            <dt>Updated</dt>
+            <dd class="device-updated">Never</dd>
+          </div>
+        </dl>
+        <div class="card-actions">
+          <button class="button secondary refresh-device" type="button">Refresh</button>
+          <button class="button primary toggle-device" type="button">Toggle</button>
+        </div>
+        <p class="device-error" hidden></p>
+      </article>
+    </template>
+
+    <script src="/static/dashboard.js" defer></script>
+  </body>
+</html>
